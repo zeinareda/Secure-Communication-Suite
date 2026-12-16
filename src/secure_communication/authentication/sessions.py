@@ -46,7 +46,7 @@ def require_session(token: str) -> str:
     account, expires_at = session
 
     if time.time() >= expires_at:
-        del _sessions[token]
+        _sessions.pop(token, None)
         raise InvalidSessionError("Session has expired")
 
     return account
