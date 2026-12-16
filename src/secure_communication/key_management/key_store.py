@@ -34,13 +34,13 @@ def _private_key_path(user_id: str, storage_dir=None) -> Path:
 
 
 def generate_key_pair(user_id: str, password: str, storage_dir=None,
-                      key_size: int = 2048) -> bytes:
+                      key_size: int = 3072) -> bytes:
     """
     Generate an RSA key pair, save the private key encrypted with password,
     and return the public key in PEM format.
     """
-    if key_size < 2048 or key_size % 256 != 0:
-        raise ValueError("RSA key size must be at least 2048 and a multiple of 256.")
+    if key_size < 3072 or key_size % 256 != 0:
+        raise ValueError("RSA key size must be at least 3072 and a multiple of 256.")
     rsa_key = RSA.generate(key_size)
     private_pem = rsa_key.export_key(format="PEM")
     public_pem = rsa_key.public_key().export_key(format="PEM")
