@@ -35,16 +35,20 @@ def hash_password(password: str) -> tuple[bytes, bytes]:
 def verify_password(
     password: str,
     salt: bytes,
-    expected_verifier: bytes
+    expected_verifier: bytes,
+    *,
+    n: int = SCRYPT_N,
+    r: int = SCRYPT_R,
+    p: int = SCRYPT_P,
 ) -> bool:
     """Verify a password against its stored scrypt verifier."""
 
     actual_verifier = hashlib.scrypt(
         password.encode("utf-8"),
         salt=salt,
-        n=SCRYPT_N,
-        r=SCRYPT_R,
-        p=SCRYPT_P,
+        n=n,
+        r=r,
+        p=p,
         maxmem=SCRYPT_MAXMEM,
         dklen=KEY_LENGTH
     )

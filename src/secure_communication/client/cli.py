@@ -5,11 +5,14 @@ import getpass
 from http.client import HTTPException
 from pathlib import Path
 import re
-import secrets
 import ssl
 import warnings
 
+from Crypto.PublicKey import RSA
+
+from . import profile_keys
 from .https_client import APIError, HTTPSClient
+from ..crypto import block_cipher, public_key
 from ..crypto.hashing import digest_message, verify_digest
 from ..messaging.envelope import Envelope, EnvelopeHeader
 
@@ -30,61 +33,59 @@ def _secret(prompt):
     return value
 
 
-def _setup_key(client, path):
-    from ..key_management.key_store import generate_key_pair, load_private_key, save_private_key
-
+def _setup_key(client, account, profile):
     passphrase = _secret("Private-key passphrase: ")
-    if path.exists():
-        private_key = load_private_key(path, passphrase)
-    else:
+    try:
+        private_pem = profile_keys.load_key(account, passphrase, profile)
+    except FileNotFoundError:
         if _secret("Confirm key passphrase: ") != passphrase:
             raise ValueError("Key passphrases differ. Run setup-key again.")
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        private_key, _ = generate_key_pair()
-        save_private_key(path, private_key, passphrase)
-    public_key = private_key.public_key()
-    result = client.register_public_key(public_key.export_key(format="PEM").decode("ascii"))
-    if result.get("key_id") != digest_message(public_key.export_key(format="DER")).hex():
+        try:
+            public_pem = profile_keys.create_key(account, passphrase, profile)
+        except FileExistsError as exc:
+            raise ValueError("Another client created this key. Run setup-key again to reuse it.") from exc
+    else:
+        public_pem = RSA.import_key(private_pem).public_key().export_key()
+    fingerprint = digest_message(RSA.import_key(public_pem).export_key(format="DER")).hex()
+    result = client.register_public_key(public_pem.decode("ascii"))
+    if result.get("key_id") != fingerprint:
         raise ValueError("Published key fingerprint differs from the local key.")
 
 
 def _encrypt_for(sender, recipient, record, text):
-    from ..crypto.block_cipher import encrypt_payload
-    from ..crypto.public_key import wrap_key
-    from Crypto.PublicKey import RSA
-
-    public_key = RSA.import_key(record["public_key_pem"])
-    if public_key.has_private() or public_key.size_in_bits() != 3072:
+    recipient_key = RSA.import_key(record["public_key_pem"])
+    if recipient_key.has_private() or recipient_key.size_in_bits() != 3072:
         raise ValueError("The directory must return a 3072-bit RSA public key.")
-    fingerprint = digest_message(public_key.export_key(format="DER")).hex()
+    fingerprint = digest_message(recipient_key.export_key(format="DER")).hex()
     if fingerprint != record["key_id"]:
         raise ValueError("Recipient public-key fingerprint mismatch.")
     header = EnvelopeHeader(sender, recipient, fingerprint)
-    key = secrets.token_bytes(32)
-    nonce, ciphertext, tag = encrypt_payload(key, digest_message(text) + text, header.canonical_bytes())
-    return Envelope(header, wrap_key(public_key, key), nonce, tag, ciphertext)
+    key = block_cipher.generate_key()
+    nonce, ciphertext, tag = block_cipher.encrypt_payload(
+        key, digest_message(text) + text, header.canonical_bytes()
+    )
+    wrapped_key = public_key.encrypt_key(key, recipient_key.export_key(format="PEM"))
+    return Envelope(header, wrapped_key, nonce, tag, ciphertext)
 
 
-def _read_inbox(client, account, path):
+def _read_inbox(client, account, profile):
     items = client.get_inbox()
     if not items:
         print("Inbox is empty.")
         return
-    if not path.is_file():
-        raise ValueError("Local private key missing. Open the profile containing your registered key.")
-    from ..key_management.key_store import load_private_key
-    from ..crypto.public_key import unwrap_key
-    from ..crypto.block_cipher import decrypt_payload
-
-    private_key = load_private_key(path, _secret("Private-key passphrase: "))
-    fingerprint = digest_message(private_key.public_key().export_key(format="DER")).hex()
+    try:
+        private_pem = profile_keys.load_key(account, _secret("Private-key passphrase: "), profile)
+    except FileNotFoundError as exc:
+        raise ValueError("Local private key missing. Open the profile containing your registered key.") from exc
+    public_der = RSA.import_key(private_pem).public_key().export_key(format="DER")
+    fingerprint = digest_message(public_der).hex()
     for message_id, envelope in items:
         header = envelope.header
         try:
             if header.recipient != account or header.recipient_key_id != fingerprint:
                 raise ValueError("Wrong recipient or key")
-            key = unwrap_key(private_key, envelope.wrapped_key)
-            payload = decrypt_payload(key, envelope)
+            key = public_key.decrypt_key(envelope.wrapped_key, private_pem)
+            payload = block_cipher.decrypt_payload(key, envelope)
             text = payload[32:]
             if not 1 <= len(text) <= 4096 or not verify_digest(text, payload[:32]):
                 raise ValueError("Invalid message digest or size")
@@ -120,12 +121,12 @@ def run(client: HTTPSClient, profiles: Path) -> None:
                 if account is None:
                     print("Use login first.")
                     continue
-                path = profiles / f"user-{account}" / "private.pem"
+                profile = profiles / f"user-{account}"
                 if command == "setup-key":
-                    _setup_key(client, path)
+                    _setup_key(client, account, profile)
                     print("Public key registered.")
                 elif command == "inbox":
-                    _read_inbox(client, account, path)
+                    _read_inbox(client, account, profile)
                 else:
                     recipient = _username("Recipient: ")
                     text = input("Message: ").encode("utf-8")
@@ -148,8 +149,6 @@ def run(client: HTTPSClient, profiles: Path) -> None:
                 print("Key lookup or publication unavailable. Check the directory service and recipient key setup.")
             else:
                 print(str(error))
-        except ImportError as error:
-            print(f"Crypto or key-management component unavailable ({error.name}). Check the installed modules.")
         except getpass.GetPassWarning:
             print("Run the CLI in a terminal that supports hidden password entry.")
         except ssl.SSLCertVerificationError:
