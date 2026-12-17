@@ -2,6 +2,8 @@
 
 Send encrypted text messages between two command-line clients through a local HTTPS inbox. The server handles sign-in, public-key lookup and message storage. Each client encrypts outgoing messages and decrypts its own inbox.
 
+For a guided walkthrough from a fresh checkout, follow the [live demo](docs/live-demo.md). It covers delivery from Alice to Bob, an incorrect passphrase, Carol's inbox isolation and recovery after a server restart.
+
 ## Set up a fresh checkout
 
 Use Windows PowerShell and Python 3.14 with pip and venv. The certificate generator and live HTTPS tests also need OpenSSL. On Windows the generator looks for `openssl` on PATH, then checks the copy bundled with Git for Windows.
@@ -111,13 +113,3 @@ The Python client exposes service errors through `APIError.status` and `APIError
 | `src/secure_communication/authentication/` | Password verification and account sessions |
 | `src/secure_communication/messaging/` | Message envelope and validation |
 | `tests/unit/` and `tests/integration/` | Module, API, encrypted delivery and restart tests |
-
-## Project documents
-
-- [Live demonstration and OR-01 handoff](docs/phase-4/live-demo.md)
-- [Phase 4 acceptance testing report](docs/phase-4/acceptance-testing-report.md)
-- [Project plan and team responsibilities](docs/phase-1/project-plan.md)
-- [Software requirements specification](docs/phase-1/software-requirements-specification.md)
-- [Architecture design](docs/phase-1/architecture-design.md)
-- [Module and interface design](docs/phase-1/module-and-interface-design.md)
-- [Network and integration checklist](docs/network-and-integration-checklist.md)

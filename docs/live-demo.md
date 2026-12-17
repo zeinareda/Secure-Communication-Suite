@@ -1,17 +1,18 @@
-# Live demo and OR-01 handoff
+# Secure Communication Suite live demo
 
-One person runs all four terminals on **one computer**. Each client connects to its own machine's `localhost`. For a rehearsal, you can drive and narrate. For OR-01, a different teammate performs the run from a fresh checkout on their computer while you observe. Screen sharing is optional. The teammate chooses all demo credentials and reports only the results.
+Run four PowerShell terminals on **one computer**. The server listens on localhost. Alice sends a message, Bob decrypts it and Carol checks that her inbox stays empty. A server restart then shows which data survives.
 
 ## 1. Start clean
 
-Use PowerShell with Git for Windows and Python 3.14. Once the project owner pushes the fixes to `zeina`, clone that branch into a new folder. The earlier offline bundle predates the key-file regression tests.
+Use Git for Windows, Python 3.14 and OpenSSL. The certificate generator can use the copy of OpenSSL bundled with Git for Windows. In terminal 1, clone `main` into a new folder so previous accounts and messages won't affect the demo.
 
 ```powershell
-git clone --branch zeina https://github.com/zeinareda/Secure-Communication-Suite.git SCS-OR01
-Set-Location .\SCS-OR01
+git clone --branch main https://github.com/zeinareda/Secure-Communication-Suite.git SCS-demo
+Set-Location .\SCS-demo
+Get-Location
 ```
 
-Run the following from the folder containing `requirements.txt`. Compare the revision with the commit the project owner shared.
+Copy the full folder path printed by `Get-Location` for the other terminals. Stay in that folder and run the following commands.
 
 ```powershell
 git rev-parse HEAD
@@ -24,7 +25,7 @@ $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Record the revision, Python version and test summary. Expect no output from `git status --porcelain`, `No broken requirements found.` from pip and 163 passing tests for this snapshot. Stop and record unexpected results. The tests create temporary databases and certificates. The interactive demonstration uses its own files.
+Expect no output from `git status --porcelain`, `No broken requirements found.` from pip and a passing test suite. The tests create temporary databases and certificates. The interactive demonstration uses its own files.
 
 ## 2. Open the service and clients
 
@@ -36,9 +37,10 @@ $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m secure_communication.server
 ```
 
-**Terminals 2, 3 and 4 · Bob, Alice and Carol** — Open three more terminals in the same checkout. In each, run the following two lines. Use the same working directory after any restart.
+**Terminals 2, 3 and 4 · Bob, Alice and Carol** — Open three more PowerShell terminals. In each one, replace the example path below with the full path from step 1, then run the block.
 
 ```powershell
+Set-Location "C:\path\to\SCS-demo"
 $env:PYTHONPATH = "src"
 .\.venv\Scripts\python.exe -m secure_communication.client.cli
 ```
@@ -68,8 +70,8 @@ Enter one command at a time at the client prompt. Wait for each question before 
 4. Enter `login` as `bob` with the **account password**. Run `inbox` with the **original key passphrase**. Verify the same message ID, sender and text. Do not register again, generate another key or resend the message.
 5. Enter `quit` in all clients. Stop the server with Ctrl+C.
 
-## 5. Record the independent result
+## 5. Check the results
 
-The teammate returns the completed [run record](acceptance-testing-report.md#teammate-run-record) to the project owner. A local rehearsal by the original author alone leaves OR-01 pending.
+The demo succeeds when Bob can read Alice's message only with the correct passphrase, Carol's inbox stays empty, and Bob can recover the same message after signing in again following a restart. The old session must be rejected.
 
-Use **Pass** when every required check succeeds, **Fail** for an observed failure, and **Pending** while evidence is incomplete. For a pass, change the report total to **12 passed · 0 failed · 0 pending**, update the OR-01 row and summary, and tick the [live rehearsal item](../network-and-integration-checklist.md#reproducible-handoff). Keep a record of any failures and the revision used for a rerun. Do not include passwords, private keys, bearer tokens, or the generated `local/` folder.
+If a check fails, record the Git revision, Python version, failing step and error message. See [troubleshooting](../README.md#local-files-and-troubleshooting) for common issues. Keep passwords, private keys, bearer tokens and the generated `local/` folder private.
